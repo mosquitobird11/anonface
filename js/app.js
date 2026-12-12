@@ -1,5 +1,5 @@
-import { prepare, anonymize, canvasOf } from './pipeline.js?v=c08452dccf';
-import { Viewer } from './viewer.js?v=c08452dccf';
+import { prepare, anonymize, canvasOf } from './pipeline.js?v=3e381271a1';
+import { Viewer } from './viewer.js?v=3e381271a1';
 
 const ORT_VERSION = '1.31.1';
 ort.env.wasm.wasmPaths = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VERSION}/dist/`;
@@ -41,12 +41,13 @@ function toast(msg, ms = 4500) {
 /** Face models behind each choice. `pre`: models run in order on the clean crop before the passes; `restore`: the
  * passes' model; `rounds` / `swapFrac` override the pipeline's 3 passes / 60% swaps.
  *  A = RestoreFormer++   B = GFPGAN 1.4   C = GFPGAN, then A's passes
- *  D = GFPGAN -> GFPGAN, then ONE RestoreFormer++ pass with gentler (50%) swaps */
+ *  D = GFPGAN -> GFPGAN, then ONE RestoreFormer++ pass with gentler (50%) swaps   F = D with 95% swaps */
 const CHOICES = {
   A: { restore: 'restoreA' },
   B: { restore: 'restoreB' },
   C: { pre: ['restoreB'], restore: 'restoreA' },
   D: { pre: ['restoreB', 'restoreB'], restore: 'restoreA', rounds: 1, swapFrac: 0.5 },
+  F: { pre: ['restoreB', 'restoreB'], restore: 'restoreA', rounds: 1, swapFrac: 0.95 },
 };
 const RESTORE_KEYS = ['restoreA', 'restoreB'];
 let choice = CHOICES[localStorage.getItem('anonface-model')] ? localStorage.getItem('anonface-model') : 'A';

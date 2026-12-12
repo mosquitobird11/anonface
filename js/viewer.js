@@ -1,5 +1,5 @@
 // WebGL viewer: the same parallax shader as the Android app; the view direction follows device tilt (and drags).
-import { P_W, P_H, DEPTH_W, DEPTH_H } from './pipeline.js?v=c08452dccf';
+import { P_W, P_H, DEPTH_W, DEPTH_H } from './pipeline.js?v=3e381271a1';
 
 const GAIN = 0.22, MAX_TILT = 0.5, RECENTER_SECONDS = 3;
 const D2R = Math.PI / 180;
@@ -38,7 +38,7 @@ export class Viewer {
 
   async init() {
     const gl = this.gl;
-    const [vs, fs] = await Promise.all(['shaders/parallax.vert?v=c08452dccf', 'shaders/parallax.frag?v=c08452dccf'].map(u => fetch(u).then(r => r.text())));
+    const [vs, fs] = await Promise.all(['shaders/parallax.vert?v=3e381271a1', 'shaders/parallax.frag?v=3e381271a1'].map(u => fetch(u).then(r => r.text())));
     const compile = (type, src) => {
       const s = gl.createShader(type);
       gl.shaderSource(s, src);

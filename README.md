@@ -12,7 +12,8 @@ shader driven by the phone's tilt sensor.
 
 Face restorer: **Model A** = RestoreFormer++, **Model B** = GFPGAN 1.4, **Model C** = GFPGAN once on the clean face
 crop, then model A's passes starting from that, **Model D** = GFPGAN twice, then one RestoreFormer++ pass with
-gentler swaps (50% of pixels instead of 60%) (toggle on the start screen or in the viewer).
+gentler swaps (50% of pixels instead of 60%), **Model F** = model D with 95% swaps (toggle on the start screen or
+in the viewer).
 
 `?ep=wasm` forces the CPU path. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for model licenses.
 
