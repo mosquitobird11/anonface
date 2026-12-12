@@ -1,0 +1,391 @@
+import { prepare, anonymize, canvasOf } from './pipeline.js';
+import { Viewer } from './viewer.js';
+
+const ORT_VERSION = '1.31.1';
+ort.env.wasm.wasmPaths = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VERSION}/dist/`;
+ort.env.logLevel = 'error';
+
+const $ = id => document.getElementById(id);
+const mb = n => (n / 1048576).toFixed(0);
+const FORCE_EP = new URLSearchParams(location.search).get('ep');   // ?ep=wasm forces the CPU path
+const isTouch = matchMedia('(pointer: coarse)').matches;
+
+let viewer = null;
+let prepared = null, result = null, photoUrl = null, tiltAsked = false;
+
+function show(name) {
+  for (const s of ['home', 'busy', 'viewer']) $(s).hidden = s !== name;
+  if (!viewer) return;
+  if (name === 'viewer') viewer.start();
+  else viewer.stop();
+}
+
+let toastTimer = 0;
+function toast(msg, ms = 4500) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), ms);
+}
+
+// ================================================================== models (downloaded once, kept in Cache Storage)
+
+const dl = { loaded: 0, total: 0, phase: 'download', listeners: new Set() };
+let models = null, modelsPromise = null, backend = '';
+const notify = () => dl.listeners.forEach(f => f());
+
+function loadModels() {
+  if (!modelsPromise) {
+    modelsPromise = doLoadModels().catch(e => {
+      modelsPromise = null;
+      throw e;
+    });
+  }
+  return modelsPromise;
+}
+
+async function doLoadModels() {
+  const man = await (await fetch('models/manifest.json', { cache: 'no-cache' })).json();
+  dl.total = Object.values(man.models).reduce((s, m) => s + m.size, 0);
+  dl.loaded = 0;
+  dl.phase = 'download';
+  let cache = null;
+  try {
+    const name = 'anonface-models-' + man.version;
+    cache = await caches.open(name);
+    for (const k of await caches.keys()) if (k.startsWith('anonface-models-') && k !== name) caches.delete(k);
+  } catch {
+    cache = null;   // no Cache Storage (private mode etc.): rely on the HTTP cache
+  }
+  const bump = n => {
+    dl.loaded += n;
+    notify();
+  };
+  const part = async p => {
+    const url = 'models/' + p.file;
+    if (cache) {
+      const hit = await cache.match(url);
+      if (hit) {
+        const b = new Uint8Array(await hit.arrayBuffer());
+        if (b.length === p.size) {
+          bump(b.length);
+          return b;
+        }
+      }
+    }
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error(`Download failed (${resp.status}) for ${p.file}`);
+    const reader = resp.body.getReader(), buf = new Uint8Array(p.size);
+    let off = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (off + value.length > p.size) throw new Error('Unexpected model size: ' + p.file);
+      buf.set(value, off);
+      off += value.length;
+      bump(value.length);
+    }
+    if (off !== p.size) throw new Error('Download interrupted: ' + p.file);
+    if (cache) cache.put(url, new Response(buf)).catch(() => {});
+    return buf;
+  };
+  const bytes = {};
+  await Promise.all(Object.entries(man.models).map(async ([key, m]) => {
+    const parts = await Promise.all(m.parts.map(part));
+    if (parts.length === 1) {
+      bytes[key] = parts[0];
+      return;
+    }
+    const all = new Uint8Array(m.size);
+    let o = 0;
+    for (const p of parts) {
+      all.set(p, o);
+      o += p.length;
+    }
+    bytes[key] = all;
+  }));
+
+  dl.phase = 'startup';
+  notify();
+  let gpu = false;
+  try {
+    gpu = FORCE_EP !== 'wasm' && !!(navigator.gpu && (await navigator.gpu.requestAdapter()));
+  } catch {
+    gpu = false;
+  }
+  const m = {};
+  for (const key of ['yunet', 'matte', 'depth', 'restore']) {
+    m[key] = await createSession(bytes[key], gpu);
+    bytes[key] = null;
+  }
+  models = m;
+  return m;
+}
+
+async function createSession(bytes, gpu) {
+  const opts = { graphOptimizationLevel: 'all' };
+  if (gpu) {
+    try {
+      const s = await ort.InferenceSession.create(bytes, { ...opts, executionProviders: ['webgpu'] });
+      backend = backend || 'WebGPU';
+      return s;
+    } catch (e) {
+      console.warn('WebGPU session failed, using WebAssembly', e);
+    }
+  }
+  backend = 'WebAssembly (slower)';
+  return ort.InferenceSession.create(bytes, { ...opts, executionProviders: ['wasm'] });
+}
+
+// ================================================================== busy screen
+
+const DEFAULT_MS = { detect: 800, matte: 1500, startup: 8000, restore: 12000, depth: 4000, pack: 600 };
+
+const busy = {
+  t0: 0,
+  key: null,
+  keyT: 0,
+  timer: 0,
+  flip: false,
+  learned: (() => {
+    try {
+      return JSON.parse(localStorage.getItem('anonface-stage-ms') || '{}');
+    } catch {
+      return {};
+    }
+  })(),
+
+  reset(bg) {
+    this.t0 = performance.now();
+    this.key = null;
+    this.bar(0, 0);
+    $('busyLabel').textContent = 'Getting ready';
+    $('busyNote').textContent = '';
+    $('busyBg').style.backgroundImage = bg ? `url("${bg}")` : 'none';
+    for (const im of $('card').querySelectorAll('img')) im.classList.remove('on');
+    clearInterval(this.timer);
+    this.timer = setInterval(() => this.tick(), 200);
+    this.tick();
+  },
+
+  tick() {
+    $('busyTime').textContent = Math.floor((performance.now() - this.t0) / 1000) + ' s';
+    const m = getComputedStyle($('fill')).transform.match(/matrix\(([-\d.e]+)/);
+    $('busyPct').textContent = Math.round((m ? parseFloat(m[1]) : 0) * 100) + '%';
+  },
+
+  /** Move the bar to v (0..1) over ms. */
+  bar(v, ms) {
+    const f = $('fill');
+    if (!ms) {
+      f.style.transition = 'none';
+      f.style.transform = `scaleX(${v})`;
+      void f.offsetWidth;
+      return;
+    }
+    f.style.transition = `transform ${ms}ms cubic-bezier(0.25, 0.75, 0.35, 1)`;
+    f.style.transform = `scaleX(${v})`;
+  },
+
+  endStage() {
+    if (this.key) {
+      this.learned[this.key] = performance.now() - this.keyT;
+      try {
+        localStorage.setItem('anonface-stage-ms', JSON.stringify(this.learned));
+      } catch { /* ignore */ }
+    }
+    this.key = null;
+  },
+
+  /** A stage that takes about as long as last time: glide toward (not past) its end meanwhile. */
+  stage(key, label, start, end) {
+    this.endStage();
+    this.key = key;
+    this.keyT = performance.now();
+    $('busyLabel').textContent = label;
+    const expect = this.learned[key] || DEFAULT_MS[key] || 1000;
+    this.bar(start, 0);
+    requestAnimationFrame(() => this.bar(start + (end - start) * 0.94, Math.max(250, expect)));
+  },
+
+  /** Byte-accurate progress (downloads). */
+  set(v, label) {
+    this.endStage();
+    $('busyLabel').textContent = label;
+    this.bar(v, 120);
+  },
+
+  face(im) {
+    const c = canvasOf(im);
+    c.toBlob(b => {
+      const imgs = $('card').querySelectorAll('img');
+      const next = imgs[this.flip ? 0 : 1], cur = imgs[this.flip ? 1 : 0];
+      this.flip = !this.flip;
+      if (next.dataset.url) URL.revokeObjectURL(next.dataset.url);
+      next.dataset.url = next.src = URL.createObjectURL(b);
+      next.onload = () => {
+        next.classList.add('on');
+        cur.classList.remove('on');
+      };
+    }, 'image/jpeg', 0.9);
+  },
+
+  end() {
+    this.endStage();
+    clearInterval(this.timer);
+    this.bar(1, 150);
+  },
+};
+
+function mapped(lo, hi) {
+  return {
+    stage: (k, label, s, e) => busy.stage(k, label, lo + (hi - lo) * s, lo + (hi - lo) * e),
+    face: im => busy.face(im),
+  };
+}
+
+// ================================================================== flow
+
+async function loadPhoto(url) {
+  const im = new Image();
+  im.src = url;
+  await im.decode();   // browsers apply the EXIF orientation
+  const k = Math.min(1, 2400 / Math.max(im.naturalWidth, im.naturalHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.round(im.naturalWidth * k);
+  c.height = Math.round(im.naturalHeight * k);
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(im, 0, 0, c.width, c.height);
+  return c;
+}
+
+async function handleFile(file) {
+  if (!file) return;
+  show('busy');
+  if (photoUrl) URL.revokeObjectURL(photoUrl);
+  photoUrl = URL.createObjectURL(file);
+  busy.reset(photoUrl);
+  try {
+    const photo = await loadPhoto(photoUrl);
+    const fresh = !models;
+    if (fresh) {
+      const render = () => {
+        if (dl.phase === 'startup') {
+          if (busy.key !== 'startup') busy.stage('startup', 'Starting up the models', 0.5, 0.6);
+        } else if (dl.total) {
+          busy.set(0.5 * (dl.loaded / dl.total), `Downloading models · ${mb(dl.loaded)} of ${mb(dl.total)} MB`);
+        }
+      };
+      dl.listeners.add(render);
+      render();
+      try {
+        await loadModels();
+      } finally {
+        dl.listeners.delete(render);
+      }
+    }
+    $('busyNote').textContent = 'Running on ' + backend + ' · nothing leaves your device';
+    const [p0, p1] = fresh ? [0.6, 0.66] : [0, 0.12];
+    prepared = await prepare(photo, models, mapped(p0, p1));
+    if (!prepared.faceFound) toast("Couldn't find a face, so it used the middle of the photo");
+    await runAnonymize(mapped(p1, 1));
+  } catch (e) {
+    fail(e);
+  }
+}
+
+async function runAnonymize(progress) {
+  const seed = (Math.random() * 4294967296) >>> 0;
+  const t = performance.now();
+  result = await anonymize(prepared, seed, models, progress);
+  console.log(`[anonface] ${backend}: anonymize ${((performance.now() - t) / 1000).toFixed(1)} s`);
+  busy.end();
+  viewer.setResult(result);
+  show('viewer');
+  maybeAskTilt();
+}
+
+async function reroll() {
+  if (!prepared) return;
+  show('busy');
+  busy.reset(photoUrl);
+  busy.face(prepared.face);
+  $('busyNote').textContent = 'Running on ' + backend + ' · nothing leaves your device';
+  try {
+    await runAnonymize(mapped(0, 1));
+  } catch (e) {
+    fail(e);
+  }
+}
+
+function fail(e) {
+  console.error(e);
+  busy.end();
+  toast('Something went wrong: ' + (e && e.message ? e.message : e), 8000);
+  show(result ? 'viewer' : 'home');
+}
+
+async function save() {
+  if (!result) return;
+  const blob = await new Promise(r => canvasOf(result.cutout).toBlob(r, 'image/png'));
+  const file = new File([blob], 'anonface.png', { type: 'image/png' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return;
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+    }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'anonface.png';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+/** iOS only lets a page read the tilt sensor after a tap and a yes. */
+function maybeAskTilt() {
+  const needs = isTouch && typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function';
+  $('tiltBtn').hidden = !needs || tiltAsked;
+}
+
+// ================================================================== wiring
+
+function init() {
+  for (let i = 0; i < 2; i++) $('card').appendChild(Object.assign(document.createElement('img'), { alt: '' }));
+  try {
+    viewer = new Viewer($('gl'));
+    viewer.init().catch(e => toast('3D view failed: ' + e.message, 8000));
+  } catch (e) {
+    toast(e.message, 8000);
+  }
+  $('hint').textContent = isTouch ? 'Tilt your phone · drag to peek' : 'Drag to look around';
+  for (const id of ['shoot', 'pick']) {
+    const input = $(id);
+    // start fetching the models while the camera / picker is open
+    input.closest('label').addEventListener('click', () => loadModels().catch(() => {}));
+    input.addEventListener('change', () => {
+      const f = input.files && input.files[0];
+      input.value = '';
+      handleFile(f);
+    });
+  }
+  $('newBtn').onclick = () => show('home');
+  $('rerollBtn').onclick = reroll;
+  $('saveBtn').onclick = save;
+  $('tiltBtn').onclick = async () => {
+    tiltAsked = true;
+    $('tiltBtn').hidden = true;
+    try {
+      if ((await DeviceOrientationEvent.requestPermission()) !== 'granted') toast('No tilt access, so drag the picture instead');
+    } catch {
+      toast('No tilt access, so drag the picture instead');
+    }
+  };
+  if (!('WebAssembly' in window)) toast('This browser is too old to run AnonFace', 10000);
+}
+
+init();

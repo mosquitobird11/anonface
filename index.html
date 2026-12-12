@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#09090c">
+  <meta name="description" content="Turn a selfie into a tilt-to-look 3D portrait of someone who isn't you. Runs entirely on your phone.">
+  <title>AnonFace</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.webgpu.min.js"></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <main id="home" class="screen">
+    <div class="hero">
+      <img class="logo" src="icon.svg" alt="">
+      <h1>AnonFace</h1>
+      <p class="lede">Turn a selfie into a tilt-to-look 3D portrait of someone who isn't you.</p>
+    </div>
+    <div class="actions">
+      <label class="btn primary"><input type="file" accept="image/*" capture="user" id="shoot" hidden>Take a selfie</label>
+      <label class="btn"><input type="file" accept="image/*" id="pick" hidden>Choose a photo</label>
+    </div>
+    <p class="fine">Everything runs on your phone, and your photo is never uploaded. The first run downloads about 175&nbsp;MB of AI models, which are kept for next time.</p>
+  </main>
+
+  <section id="busy" class="screen" hidden>
+    <div id="busyBg"></div>
+    <div class="card" id="card"></div>
+    <p id="busyLabel">Getting ready</p>
+    <div class="bar"><div class="fill" id="fill"></div></div>
+    <div class="meta"><span id="busyPct">0%</span><span id="busyTime">0 s</span></div>
+    <p id="busyNote"></p>
+  </section>
+
+  <section id="viewer" class="screen" hidden>
+    <canvas id="gl"></canvas>
+    <p class="hint" id="hint"></p>
+    <button class="pill" id="tiltBtn" hidden>Tap to look around by tilting</button>
+    <nav class="nav">
+      <button class="pill" id="newBtn">New photo</button>
+      <button class="pill" id="rerollBtn">Re-roll</button>
+      <button class="pill" id="saveBtn">Save</button>
+    </nav>
+  </section>
+
+  <div id="toast" hidden></div>
+</body>
+</html>

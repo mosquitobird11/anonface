@@ -1,0 +1,53 @@
+{
+ "models": {
+  "restore": {
+   "parts": [
+    {
+     "file": "restoreformer_pp_w16.onnx.part0",
+     "size": 41943040
+    },
+    {
+     "file": "restoreformer_pp_w16.onnx.part1",
+     "size": 41943040
+    },
+    {
+     "file": "restoreformer_pp_w16.onnx.part2",
+     "size": 41943040
+    },
+    {
+     "file": "restoreformer_pp_w16.onnx.part3",
+     "size": 21713594
+    }
+   ],
+   "size": 147542714
+  },
+  "matte": {
+   "parts": [
+    {
+     "file": "modnet_w16.onnx",
+     "size": 12987655
+    }
+   ],
+   "size": 12987655
+  },
+  "depth": {
+   "parts": [
+    {
+     "file": "zipdepth_w16.onnx",
+     "size": 12516852
+    }
+   ],
+   "size": 12516852
+  },
+  "yunet": {
+   "parts": [
+    {
+     "file": "yunet.onnx",
+     "size": 232589
+    }
+   ],
+   "size": 232589
+  }
+ },
+ "version": "6bc534404a4f"
+}
