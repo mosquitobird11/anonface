@@ -1,11 +1,12 @@
 # Third-party notices
 
-The files in `models/` are converted (ONNX, fp16 weights, padded conv inputs, RestoreFormer++ split into parts)
-from the following projects:
+The files in `models/` are converted (ONNX, fp16 weights, padded conv inputs, large models split into parts)
+from the following projects (model A = RestoreFormer++, model B = GFPGAN):
 
 | Model | Project | License |
 |---|---|---|
 | `restoreformer_pp_w16.onnx.part*` | RestoreFormer++ — https://github.com/wzhouxiff/RestoreFormerPlusPlus | Apache-2.0 |
+| `gfpgan_1.4_w16.onnx.part*` | GFPGAN v1.4 — https://github.com/TencentARC/GFPGAN (ONNX export from https://huggingface.co/facefusion/models-3.0.0) | Apache-2.0 |
 | `modnet_w16.onnx` | MODNet — https://github.com/ZHKKKe/MODNet | Apache-2.0 |
 | `zipdepth_w16.onnx` | ZipDepth — https://github.com/fabiotosi92/ZipDepth | MIT |
 | `yunet.onnx` | YuNet, OpenCV Zoo — https://github.com/opencv/opencv_zoo | Apache-2.0 |

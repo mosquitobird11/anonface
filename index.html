@@ -20,10 +20,14 @@
       <p class="lede">Turn a selfie into a tilt-to-look 3D portrait of someone who isn't you.</p>
     </div>
     <div class="actions">
+      <div class="seg" role="radiogroup" aria-label="Model">
+        <button type="button" role="radio" data-model="A" aria-checked="true">Model A</button>
+        <button type="button" role="radio" data-model="B" aria-checked="false">Model B</button>
+      </div>
       <label class="btn primary"><input type="file" accept="image/*" capture="user" id="shoot" hidden>Take a selfie</label>
       <label class="btn"><input type="file" accept="image/*" id="pick" hidden>Choose a photo</label>
     </div>
-    <p class="fine">Everything runs on your phone, and your photo is never uploaded. The first run downloads about 175&nbsp;MB of AI models, which are kept for next time.</p>
+    <p class="fine">Everything runs on your phone, and your photo is never uploaded. The first run downloads about 175&nbsp;MB of AI models (200&nbsp;MB for model&nbsp;B), which are kept for next time.</p>
   </main>
 
   <section id="busy" class="screen" hidden>
@@ -39,6 +43,10 @@
     <canvas id="gl"></canvas>
     <p class="hint" id="hint"></p>
     <button class="pill" id="tiltBtn" hidden>Tap to look around by tilting</button>
+    <div class="seg floating" role="radiogroup" aria-label="Model">
+      <button type="button" role="radio" data-model="A" aria-checked="true">Model A</button>
+      <button type="button" role="radio" data-model="B" aria-checked="false">Model B</button>
+    </div>
     <nav class="nav">
       <button class="pill" id="newBtn">New photo</button>
       <button class="pill" id="rerollBtn">Re-roll</button>

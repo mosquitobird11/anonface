@@ -31,70 +31,110 @@ function toast(msg, ms = 4500) {
 
 // ================================================================== models (downloaded once, kept in Cache Storage)
 
-const dl = { loaded: 0, total: 0, phase: 'download', listeners: new Set() };
-let models = null, modelsPromise = null, backend = '';
-const notify = () => dl.listeners.forEach(f => f());
+/** The restore model the hidden anonymizer uses: A = RestoreFormer++, B = GFPGAN 1.4. */
+const RESTORE = { A: 'restoreA', B: 'restoreB' };
+let choice = localStorage.getItem('anonface-model') === 'B' ? 'B' : 'A';
+const neededKeys = () => ['yunet', 'matte', 'depth', RESTORE[choice]];
 
-function loadModels() {
-  if (!modelsPromise) {
-    modelsPromise = doLoadModels().catch(e => {
-      modelsPromise = null;
-      throw e;
-    });
-  }
-  return modelsPromise;
+const dl = { loaded: 0, total: 0, phase: 'download', listeners: new Set() };
+const sessions = {};
+let backend = '', manifestP = null, cacheP = null, gpuP = null, queue = Promise.resolve();
+const notify = () => dl.listeners.forEach(f => f());
+const ready = () => neededKeys().every(k => sessions[k]);
+const sessionsFor = () => ({ yunet: sessions.yunet, matte: sessions.matte, depth: sessions.depth, restore: sessions[RESTORE[choice]] });
+const partUrl = p => `models/${p.file}?v=${p.hash}`;
+
+function manifest() {
+  manifestP = manifestP || fetch('models/manifest.json', { cache: 'no-cache' }).then(r => r.json()).catch(e => {
+    manifestP = null;
+    throw e;
+  });
+  return manifestP;
 }
 
-async function doLoadModels() {
-  const man = await (await fetch('models/manifest.json', { cache: 'no-cache' })).json();
-  dl.total = Object.values(man.models).reduce((s, m) => s + m.size, 0);
-  dl.loaded = 0;
-  dl.phase = 'download';
-  let cache = null;
-  try {
-    const name = 'anonface-models-' + man.version;
-    cache = await caches.open(name);
-    for (const k of await caches.keys()) if (k.startsWith('anonface-models-') && k !== name) caches.delete(k);
-  } catch {
-    cache = null;   // no Cache Storage (private mode etc.): rely on the HTTP cache
-  }
+/** One cache for every model part, keyed by content hash; parts no longer in the manifest are dropped. */
+function modelCache(man) {
+  cacheP = cacheP || (async () => {
+    try {
+      for (const k of await caches.keys()) if (k.startsWith('anonface-models-')) caches.delete(k);   // old layout
+      const cache = await caches.open('anonface-models');
+      const live = new Set();
+      for (const m of Object.values(man.models)) for (const p of m.parts) live.add(new URL(partUrl(p), location.href).href);
+      for (const req of await cache.keys()) if (!live.has(req.url)) cache.delete(req);
+      return cache;
+    } catch {
+      return null;   // no Cache Storage (private mode etc.): rely on the HTTP cache
+    }
+  })();
+  return cacheP;
+}
+
+function useGpu() {
+  gpuP = gpuP || (async () => {
+    try {
+      return FORCE_EP !== 'wasm' && !!(navigator.gpu && (await navigator.gpu.requestAdapter()));
+    } catch {
+      return false;
+    }
+  })();
+  return gpuP;
+}
+
+async function fetchPart(p, cache) {
+  const url = partUrl(p);
   const bump = n => {
     dl.loaded += n;
     notify();
   };
-  const part = async p => {
-    const url = 'models/' + p.file;
-    if (cache) {
-      const hit = await cache.match(url);
-      if (hit) {
-        const b = new Uint8Array(await hit.arrayBuffer());
-        if (b.length === p.size) {
-          bump(b.length);
-          return b;
-        }
+  if (cache) {
+    const hit = await cache.match(url);
+    if (hit) {
+      const b = new Uint8Array(await hit.arrayBuffer());
+      if (b.length === p.size) {
+        bump(b.length);
+        return b;
       }
     }
-    const resp = await fetch(url);
-    if (!resp.ok) throw new Error(`Download failed (${resp.status}) for ${p.file}`);
-    const reader = resp.body.getReader(), buf = new Uint8Array(p.size);
-    let off = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (off + value.length > p.size) throw new Error('Unexpected model size: ' + p.file);
-      buf.set(value, off);
-      off += value.length;
-      bump(value.length);
+  }
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error(`Download failed (${resp.status}) for ${p.file}`);
+  const reader = resp.body.getReader(), buf = new Uint8Array(p.size);
+  let off = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (off + value.length > p.size) throw new Error('Unexpected model size: ' + p.file);
+    buf.set(value, off);
+    off += value.length;
+    bump(value.length);
+  }
+  if (off !== p.size) throw new Error('Download interrupted: ' + p.file);
+  if (cache) cache.put(url, new Response(buf)).catch(() => {});
+  return buf;
+}
+
+async function loadKeys(keys) {
+  const man = await manifest();
+  // only one restore model stays in memory (phones): drop the one that isn't wanted
+  for (const k of Object.values(RESTORE)) {
+    if (sessions[k] && !keys.includes(k)) {
+      const s = sessions[k];
+      delete sessions[k];
+      await s.release().catch(() => {});
     }
-    if (off !== p.size) throw new Error('Download interrupted: ' + p.file);
-    if (cache) cache.put(url, new Response(buf)).catch(() => {});
-    return buf;
-  };
+  }
+  const need = keys.filter(k => !sessions[k]);
+  if (!need.length) return;
+  dl.total = need.reduce((sum, k) => sum + man.models[k].size, 0);
+  dl.loaded = 0;
+  dl.phase = 'download';
+  notify();
+  const cache = await modelCache(man);
   const bytes = {};
-  await Promise.all(Object.entries(man.models).map(async ([key, m]) => {
-    const parts = await Promise.all(m.parts.map(part));
+  await Promise.all(need.map(async k => {
+    const m = man.models[k], parts = await Promise.all(m.parts.map(p => fetchPart(p, cache)));
     if (parts.length === 1) {
-      bytes[key] = parts[0];
+      bytes[k] = parts[0];
       return;
     }
     const all = new Uint8Array(m.size);
@@ -103,24 +143,23 @@ async function doLoadModels() {
       all.set(p, o);
       o += p.length;
     }
-    bytes[key] = all;
+    bytes[k] = all;
   }));
-
   dl.phase = 'startup';
   notify();
-  let gpu = false;
-  try {
-    gpu = FORCE_EP !== 'wasm' && !!(navigator.gpu && (await navigator.gpu.requestAdapter()));
-  } catch {
-    gpu = false;
+  const gpu = await useGpu();
+  for (const k of need) {
+    sessions[k] = await createSession(bytes[k], gpu);
+    bytes[k] = null;
   }
-  const m = {};
-  for (const key of ['yunet', 'matte', 'depth', 'restore']) {
-    m[key] = await createSession(bytes[key], gpu);
-    bytes[key] = null;
-  }
-  models = m;
-  return m;
+}
+
+/** Load whatever the current model choice needs (queued, so a prefetch and a run never load twice). */
+function loadModels() {
+  const keys = neededKeys();
+  const run = queue.catch(() => {}).then(() => loadKeys(keys));
+  queue = run;
+  return run;
 }
 
 async function createSession(bytes, gpu) {
@@ -261,6 +300,30 @@ async function loadPhoto(url) {
   return c;
 }
 
+/** Make sure the chosen models are loaded, showing download / start-up progress in [lo, hi]. Returns false if
+ * nothing had to be loaded (then the caller can use the whole bar). */
+async function withModels(lo, hi) {
+  if (ready()) return false;
+  const split = lo + (hi - lo) * 0.83;
+  const render = () => {
+    if (dl.phase === 'startup') {
+      if (busy.key !== 'startup') busy.stage('startup', 'Starting up the models', split, hi);
+    } else if (dl.total) {
+      busy.set(lo + (split - lo) * (dl.loaded / dl.total), `Downloading models · ${mb(dl.loaded)} of ${mb(dl.total)} MB`);
+    }
+  };
+  dl.listeners.add(render);
+  render();
+  try {
+    await loadModels();
+  } finally {
+    dl.listeners.delete(render);
+  }
+  return true;
+}
+
+const note = () => ($('busyNote').textContent = `Model ${choice} on ${backend} · nothing leaves your device`);
+
 async function handleFile(file) {
   if (!file) return;
   show('busy');
@@ -269,55 +332,50 @@ async function handleFile(file) {
   busy.reset(photoUrl);
   try {
     const photo = await loadPhoto(photoUrl);
-    const fresh = !models;
-    if (fresh) {
-      const render = () => {
-        if (dl.phase === 'startup') {
-          if (busy.key !== 'startup') busy.stage('startup', 'Starting up the models', 0.5, 0.6);
-        } else if (dl.total) {
-          busy.set(0.5 * (dl.loaded / dl.total), `Downloading models · ${mb(dl.loaded)} of ${mb(dl.total)} MB`);
-        }
-      };
-      dl.listeners.add(render);
-      render();
-      try {
-        await loadModels();
-      } finally {
-        dl.listeners.delete(render);
-      }
-    }
-    $('busyNote').textContent = 'Running on ' + backend + ' · nothing leaves your device';
-    const [p0, p1] = fresh ? [0.6, 0.66] : [0, 0.12];
-    prepared = await prepare(photo, models, mapped(p0, p1));
+    const [p0, p1] = (await withModels(0, 0.6)) ? [0.6, 0.66] : [0, 0.12];
+    note();
+    prepared = await prepare(photo, sessionsFor(), mapped(p0, p1));
     if (!prepared.faceFound) toast("Couldn't find a face, so it used the middle of the photo");
-    await runAnonymize(mapped(p1, 1));
+    await runAnonymize(mapped(p1, 1), newSeed());
   } catch (e) {
     fail(e);
   }
 }
 
-async function runAnonymize(progress) {
-  const seed = (Math.random() * 4294967296) >>> 0;
+let seed = 0;
+const newSeed = () => (seed = (Math.random() * 4294967296) >>> 0);
+
+async function runAnonymize(progress, s) {
   const t = performance.now();
-  result = await anonymize(prepared, seed, models, progress);
-  console.log(`[anonface] ${backend}: anonymize ${((performance.now() - t) / 1000).toFixed(1)} s`);
+  result = await anonymize(prepared, s, sessionsFor(), progress);
+  console.log(`[anonface] model ${choice}, ${backend}: anonymize ${((performance.now() - t) / 1000).toFixed(1)} s`);
   busy.end();
   viewer.setResult(result);
   show('viewer');
   maybeAskTilt();
 }
 
-async function reroll() {
+/** Anonymize the same photo again: a new random seed, or (after switching models) the same one, for a fair A/B. */
+async function rerun(sameSeed) {
   if (!prepared) return;
   show('busy');
   busy.reset(photoUrl);
   busy.face(prepared.face);
-  $('busyNote').textContent = 'Running on ' + backend + ' · nothing leaves your device';
   try {
-    await runAnonymize(mapped(0, 1));
+    const lo = (await withModels(0, 0.5)) ? 0.5 : 0;
+    note();
+    await runAnonymize(mapped(lo, 1), sameSeed ? seed : newSeed());
   } catch (e) {
     fail(e);
   }
+}
+
+function setChoice(c) {
+  choice = c;
+  try {
+    localStorage.setItem('anonface-model', c);
+  } catch { /* ignore */ }
+  for (const b of document.querySelectorAll('.seg button')) b.setAttribute('aria-checked', String(b.dataset.model === c));
 }
 
 function fail(e) {
@@ -374,7 +432,15 @@ function init() {
     });
   }
   $('newBtn').onclick = () => show('home');
-  $('rerollBtn').onclick = reroll;
+  $('rerollBtn').onclick = () => rerun(false);
+  setChoice(choice);
+  for (const b of document.querySelectorAll('.seg button')) {
+    b.onclick = () => {
+      if (b.dataset.model === choice) return;
+      setChoice(b.dataset.model);
+      if (!$('viewer').hidden) rerun(true);   // in the viewer: same photo and seed, other model
+    };
+  }
   $('saveBtn').onclick = save;
   $('tiltBtn').onclick = async () => {
     tiltAsked = true;

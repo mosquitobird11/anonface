@@ -1,31 +1,66 @@
 {
  "models": {
-  "restore": {
+  "restoreA": {
    "parts": [
     {
      "file": "restoreformer_pp_w16.onnx.part0",
-     "size": 41943040
+     "size": 41943040,
+     "hash": "7db9bfe96332"
     },
     {
      "file": "restoreformer_pp_w16.onnx.part1",
-     "size": 41943040
+     "size": 41943040,
+     "hash": "c663b36bd91e"
     },
     {
      "file": "restoreformer_pp_w16.onnx.part2",
-     "size": 41943040
+     "size": 41943040,
+     "hash": "582a3b85ebfb"
     },
     {
      "file": "restoreformer_pp_w16.onnx.part3",
-     "size": 21713594
+     "size": 21713594,
+     "hash": "ac0644981482"
     }
    ],
    "size": 147542714
+  },
+  "restoreB": {
+   "parts": [
+    {
+     "file": "gfpgan_1.4_w16.onnx.part0",
+     "size": 41943040,
+     "hash": "beedddfc56c7"
+    },
+    {
+     "file": "gfpgan_1.4_w16.onnx.part1",
+     "size": 41943040,
+     "hash": "1485e96015b1"
+    },
+    {
+     "file": "gfpgan_1.4_w16.onnx.part2",
+     "size": 41943040,
+     "hash": "118a4760712c"
+    },
+    {
+     "file": "gfpgan_1.4_w16.onnx.part3",
+     "size": 41943040,
+     "hash": "fce7e61a8102"
+    },
+    {
+     "file": "gfpgan_1.4_w16.onnx.part4",
+     "size": 2496169,
+     "hash": "fc3bb6b096c5"
+    }
+   ],
+   "size": 170268329
   },
   "matte": {
    "parts": [
     {
      "file": "modnet_w16.onnx",
-     "size": 12987655
+     "size": 12987655,
+     "hash": "edb59b93c8f3"
     }
    ],
    "size": 12987655
@@ -34,7 +69,8 @@
    "parts": [
     {
      "file": "zipdepth_w16.onnx",
-     "size": 12516852
+     "size": 12516852,
+     "hash": "8a20abd0cf47"
     }
    ],
    "size": 12516852
@@ -43,11 +79,11 @@
    "parts": [
     {
      "file": "yunet.onnx",
-     "size": 232589
+     "size": 232589,
+     "hash": "8f2383e4dd3c"
     }
    ],
    "size": 232589
   }
- },
- "version": "6bc534404a4f"
+ }
 }

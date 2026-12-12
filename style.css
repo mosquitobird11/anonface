@@ -57,6 +57,38 @@ h1 { margin: 18px 0 0; font-size: 34px; font-weight: 650; letter-spacing: -0.02e
 .btn:active { transform: scale(0.98); }
 .fine { max-width: 320px; margin: 0; color: rgba(255, 255, 255, 0.42); font-size: 13px; }
 
+.seg {
+  display: flex;
+  padding: 4px;
+  margin-bottom: 8px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.seg button {
+  flex: 1;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 20px;
+  background: transparent;
+  color: var(--dim);
+  font: 600 15px var(--font);
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.seg button[aria-checked="true"] { background: rgba(255, 255, 255, 0.92); color: #0b0b0e; }
+.seg.floating {
+  position: absolute;
+  left: 50%;
+  bottom: calc(88px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: min(280px, calc(100% - 40px));
+  margin: 0;
+  background: rgba(30, 32, 38, 0.6);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
 /* ---------------------------------------------------------------- busy */
 #busyBg {
   position: absolute;
@@ -173,7 +205,7 @@ h1 { margin: 18px 0 0; font-size: 34px; font-weight: 650; letter-spacing: -0.02e
 #toast {
   position: fixed;
   left: 50%;
-  bottom: calc(96px + env(safe-area-inset-bottom));
+  bottom: calc(148px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   width: max-content;
   max-width: 90vw;
