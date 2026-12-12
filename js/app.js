@@ -422,12 +422,15 @@ async function applyView() {
   $('gl').hidden = flat;
   $('hint').hidden = flat;
   $('dlBtn').hidden = !flat;
-  $('flatImg').hidden = !flat;
+  if (!flat) $('flatImg').hidden = true;
   if (flat) {
     $('tiltBtn').hidden = true;
     viewer && viewer.stop();
     const r = result, url = r && (await flatImage());
-    if (url && r === result) $('flatImg').src = url;
+    if (url && r === result && flat) {
+      $('flatImg').src = url;
+      $('flatImg').hidden = false;
+    }
   } else {
     maybeAskTilt();
     if (viewer && !$('viewer').hidden) viewer.start();
@@ -453,6 +456,8 @@ function maybeAskTilt() {
 // ================================================================== wiring
 
 function init() {
+  // flat view picture: made here so the page never ships an <img> without a source
+  $('gl').after(Object.assign(document.createElement('img'), { id: 'flatImg', alt: 'Your anonymized portrait', hidden: true }));
   for (let i = 0; i < 2; i++) $('card').appendChild(Object.assign(document.createElement('img'), { alt: '' }));
   try {
     viewer = new Viewer($('gl'));
