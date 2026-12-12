@@ -41,6 +41,11 @@
 
   <section id="viewer" class="screen" hidden>
     <canvas id="gl"></canvas>
+    <img id="flatImg" alt="Your anonymized portrait" hidden>
+    <div class="seg top" role="radiogroup" aria-label="View">
+      <button type="button" role="radio" data-view="3d" aria-checked="true">3D</button>
+      <button type="button" role="radio" data-view="flat" aria-checked="false">Flat</button>
+    </div>
     <p class="hint" id="hint"></p>
     <button class="pill" id="tiltBtn" hidden>Tap to look around by tilting</button>
     <div class="seg floating" role="radiogroup" aria-label="Model">
@@ -49,8 +54,8 @@
     </div>
     <nav class="nav">
       <button class="pill" id="newBtn">New photo</button>
-      <button class="pill" id="rerollBtn">Re-roll</button>
-      <button class="pill" id="saveBtn">Save</button>
+      <button class="pill" id="rerollBtn">Regen</button>
+      <button class="pill" id="dlBtn" hidden>Download</button>
     </nav>
   </section>
 

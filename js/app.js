@@ -12,15 +12,22 @@ const isTouch = matchMedia('(pointer: coarse)').matches;
 
 let viewer = null;
 let prepared = null, result = null, photoUrl = null, tiltAsked = false;
+let flat = false;   // flat view: the cut-out as a PNG + Download instead of the 3D view
+let results = {};   // this photo's latest result per model ('A' / 'B')
 
 function show(name) {
   for (const s of ['home', 'busy', 'viewer']) $(s).hidden = s !== name;
   if (!viewer) return;
-  if (name === 'viewer') viewer.start();
+  if (name === 'viewer' && !flat) viewer.start();
   else viewer.stop();
+  if (name === 'viewer') applyView();
 }
 
 let toastTimer = 0;
+function hideToast() {
+  clearTimeout(toastTimer);
+  $('toast').hidden = true;
+}
 function toast(msg, ms = 4500) {
   const t = $('toast');
   t.textContent = msg;
@@ -334,6 +341,8 @@ async function handleFile(file) {
     const photo = await loadPhoto(photoUrl);
     const [p0, p1] = (await withModels(0, 0.6)) ? [0.6, 0.66] : [0, 0.12];
     note();
+    Object.values(results).forEach(drop);
+    results = {};
     prepared = await prepare(photo, sessionsFor(), mapped(p0, p1));
     if (!prepared.faceFound) toast("Couldn't find a face, so it used the middle of the photo");
     await runAnonymize(mapped(p1, 1), newSeed());
@@ -347,16 +356,26 @@ const newSeed = () => (seed = (Math.random() * 4294967296) >>> 0);
 
 async function runAnonymize(progress, s) {
   const t = performance.now();
-  result = await anonymize(prepared, s, sessionsFor(), progress);
+  const r = await anonymize(prepared, s, sessionsFor(), progress);
   console.log(`[anonface] model ${choice}, ${backend}: anonymize ${((performance.now() - t) / 1000).toFixed(1)} s`);
   busy.end();
-  viewer.setResult(result);
+  drop(results[choice]);
+  results[choice] = r;
+  showResult(r);
+}
+
+function showResult(r) {
+  hideToast();
+  result = r;
+  viewer.setResult(r);
   show('viewer');
   maybeAskTilt();
 }
 
-/** Anonymize the same photo again: a new random seed, or (after switching models) the same one, for a fair A/B. */
-async function rerun(sameSeed) {
+/** Regen: anonymize the same photo again with the chosen model. A new random seed - except the first time this
+ * model runs on this photo, which reuses the seed of the result on screen, for a fair A/B. */
+async function regen() {
+  const sameSeed = !results[choice];
   if (!prepared) return;
   show('busy');
   busy.reset(photoUrl);
@@ -375,7 +394,7 @@ function setChoice(c) {
   try {
     localStorage.setItem('anonface-model', c);
   } catch { /* ignore */ }
-  for (const b of document.querySelectorAll('.seg button')) b.setAttribute('aria-checked', String(b.dataset.model === c));
+  for (const b of document.querySelectorAll('.seg button[data-model]')) b.setAttribute('aria-checked', String(b.dataset.model === c));
 }
 
 function fail(e) {
@@ -385,28 +404,49 @@ function fail(e) {
   show(result ? 'viewer' : 'home');
 }
 
-async function save() {
-  if (!result) return;
-  const blob = await new Promise(r => canvasOf(result.cutout).toBlob(r, 'image/png'));
-  const file = new File([blob], 'anonface.png', { type: 'image/png' });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file] });
-      return;
-    } catch (e) {
-      if (e.name === 'AbortError') return;
-    }
+/** The current result's cut-out (transparent PNG) as a blob URL, made once per result. */
+function flatImage() {
+  const r = result;
+  if (!r.png) r.png = new Promise(done => canvasOf(r.cutout).toBlob(b => done(URL.createObjectURL(b)), 'image/png'));
+  return r.png;
+}
+
+/** Forget a result that can't be shown again (frees its PNG). */
+function drop(r) {
+  if (r && r.png) r.png.then(u => URL.revokeObjectURL(u));
+}
+
+/** Show the 3D view or the flat picture (+ Download) for the current result. */
+async function applyView() {
+  for (const b of document.querySelectorAll('.seg button[data-view]')) b.setAttribute('aria-checked', String((b.dataset.view === 'flat') === flat));
+  $('gl').hidden = flat;
+  $('hint').hidden = flat;
+  $('dlBtn').hidden = !flat;
+  $('flatImg').hidden = !flat;
+  if (flat) {
+    $('tiltBtn').hidden = true;
+    viewer && viewer.stop();
+    const r = result, url = r && (await flatImage());
+    if (url && r === result) $('flatImg').src = url;
+  } else {
+    maybeAskTilt();
+    if (viewer && !$('viewer').hidden) viewer.start();
   }
+}
+
+async function download() {
+  if (!result) return;
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'anonface.png';
+  a.href = await flatImage();
+  a.download = `anonface-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}.png`;
+  document.body.appendChild(a);
   a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  a.remove();
 }
 
 /** iOS only lets a page read the tilt sensor after a tap and a yes. */
 function maybeAskTilt() {
-  const needs = isTouch && typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function';
+  const needs = !flat && isTouch && typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function';
   $('tiltBtn').hidden = !needs || tiltAsked;
 }
 
@@ -432,16 +472,25 @@ function init() {
     });
   }
   $('newBtn').onclick = () => show('home');
-  $('rerollBtn').onclick = () => rerun(false);
+  $('rerollBtn').onclick = regen;
   setChoice(choice);
-  for (const b of document.querySelectorAll('.seg button')) {
+  for (const b of document.querySelectorAll('.seg button[data-model]')) {
     b.onclick = () => {
       if (b.dataset.model === choice) return;
       setChoice(b.dataset.model);
-      if (!$('viewer').hidden) rerun(true);   // in the viewer: same photo and seed, other model
+      if ($('viewer').hidden) return;
+      // in the viewer: never generate here - show this model's result for the photo if there is one
+      if (results[choice]) showResult(results[choice]);
+      else toast(`Tap Regen to make a model ${choice} version`);
     };
   }
-  $('saveBtn').onclick = save;
+  $('dlBtn').onclick = download;
+  for (const b of document.querySelectorAll('.seg button[data-view]')) {
+    b.onclick = () => {
+      flat = b.dataset.view === 'flat';
+      applyView();
+    };
+  }
   $('tiltBtn').onclick = async () => {
     tiltAsked = true;
     $('tiltBtn').hidden = true;
