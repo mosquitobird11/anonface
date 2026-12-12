@@ -359,7 +359,7 @@ export async function prepare(photo, models, cb) {
  * random neighbour up to SWAP_DIST away - only inside the outline, and only if that changes the pixel's
  * brightness (HSV value) by at most 25%. Returns the result scaled back up to 512.
  */
-function swap(face, inside, rnd) {
+function swap(face, inside, rnd, frac = SWAP_FRAC) {
   const N = SWAP_WORK, f = 512 / N, n = N * N, ch = new Float32Array(n * 3), v = new Float32Array(n);
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
@@ -382,7 +382,7 @@ function swap(face, inside, rnd) {
   const idx = new Int32Array(n);
   let cnt = 0;
   for (let i = 0; i < n; i++) if (inside[i]) idx[cnt++] = i;
-  const m = Math.floor(SWAP_FRAC * cnt), span = 2 * SWAP_DIST + 1;
+  const m = Math.floor(frac * cnt), span = 2 * SWAP_DIST + 1;
   for (let t = 0; t < m; t++) {
     const j = t + Math.floor(rnd() * (cnt - t));   // partial Fisher-Yates: random pixel order
     const i = idx[j];
@@ -440,26 +440,30 @@ function feather() {
 }
 
 /**
- * models.restore runs the ROUNDS passes. If models.pre is given (model C), it first runs once on the clean face crop
- * and its output, cropped to the outline, is the passes' starting face.
+ * models.pre (optional, models C / D): face models run in order on the clean face crop, each output cropped to the
+ * outline; the last one is the passes' starting face. Then models.rounds (default ROUNDS) passes of
+ * [swap models.swapFrac (default SWAP_FRAC) of the pixels -> models.restore -> crop].
  */
 export async function anonymize(p, seed, models, cb) {
   const rnd = mulberry32(seed);
   let face = copyImg(p.face);
-  const k0 = models.pre ? 1 : 0, steps = ROUNDS + k0;
-  if (models.pre) {
-    cb.stage('prepass', 'GFPGAN pre-pass', 0, F_PASSES / steps);
+  const pre = models.pre || [], rounds = models.rounds || ROUNDS, frac = models.swapFrac ?? SWAP_FRAC;
+  const steps = pre.length + rounds;
+  for (let k = 0; k < pre.length; k++) {
+    const label = pre.length > 1 ? `GFPGAN pre-pass ${k + 1} of ${pre.length}` : 'GFPGAN pre-pass';
+    cb.stage('prepass', label, (F_PASSES * k) / steps, (F_PASSES * (k + 1)) / steps);
     await nextFrame();
-    face = await restore(models.pre, face);
+    face = await restore(pre[k], face);
     crop(face, p.faceMask);
     cb.face(copyImg(face));
   }
-  for (let k = 0; k < ROUNDS; k++) {
-    const at = k + k0;
-    cb.stage('restore', `Anonymizing · pass ${k + 1} of ${ROUNDS}`, (F_PASSES * at) / steps, (F_PASSES * (at + 1)) / steps);
+  for (let k = 0; k < rounds; k++) {
+    const at = k + pre.length;
+    const label = rounds > 1 ? `Anonymizing · pass ${k + 1} of ${rounds}` : 'Anonymizing';
+    cb.stage('restore', label, (F_PASSES * at) / steps, (F_PASSES * (at + 1)) / steps);
     await nextFrame();
     if (k > 0) crop(face, p.faceMask);
-    face = await restore(models.restore, swap(face, p.inside, rnd));
+    face = await restore(models.restore, swap(face, p.inside, rnd, frac));
     const shown = copyImg(face);
     crop(shown, p.faceMask);
     cb.face(shown);
