@@ -1,5 +1,5 @@
-import { prepare, anonymize, canvasOf } from './pipeline.js';
-import { Viewer } from './viewer.js';
+import { prepare, anonymize, canvasOf } from './pipeline.js?v=f9b81f58ea';
+import { Viewer } from './viewer.js?v=f9b81f58ea';
 
 const ORT_VERSION = '1.31.1';
 ort.env.wasm.wasmPaths = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VERSION}/dist/`;

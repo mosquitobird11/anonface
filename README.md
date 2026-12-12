@@ -13,3 +13,6 @@ shader driven by the phone's tilt sensor.
 Face restorer: **Model A** = RestoreFormer++, **Model B** = GFPGAN 1.4 (toggle on the start screen or in the viewer).
 
 `?ep=wasm` forces the CPU path. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for model licenses.
+
+After editing the page's HTML/CSS/JS/shaders, run `python stamp.py` so browsers fetch the new files instead of
+cached ones.
