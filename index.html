@@ -8,9 +8,9 @@
   <title>AnonFace</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.png">
-  <link rel="stylesheet" href="style.css?v=f9b81f58ea">
+  <link rel="stylesheet" href="style.css?v=4448135667">
   <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.webgpu.min.js"></script>
-  <script type="module" src="js/app.js?v=f9b81f58ea"></script>
+  <script type="module" src="js/app.js?v=4448135667"></script>
 </head>
 <body>
   <main id="home" class="screen">
@@ -23,11 +23,12 @@
       <div class="seg" role="radiogroup" aria-label="Model">
         <button type="button" role="radio" data-model="A" aria-checked="true">Model A</button>
         <button type="button" role="radio" data-model="B" aria-checked="false">Model B</button>
+        <button type="button" role="radio" data-model="C" aria-checked="false">Model C</button>
       </div>
       <label class="btn primary"><input type="file" accept="image/*" capture="user" id="shoot" hidden>Take a selfie</label>
       <label class="btn"><input type="file" accept="image/*" id="pick" hidden>Choose a photo</label>
     </div>
-    <p class="fine">Everything runs on your phone, and your photo is never uploaded. The first run downloads about 175&nbsp;MB of AI models (200&nbsp;MB for model&nbsp;B), which are kept for next time.</p>
+    <p class="fine">Everything runs on your phone, and your photo is never uploaded. The first run downloads about 175&nbsp;MB of AI models (model&nbsp;B 200&nbsp;MB, model&nbsp;C 345&nbsp;MB), which are kept for next time.</p>
   </main>
 
   <section id="busy" class="screen" hidden>
@@ -50,6 +51,7 @@
     <div class="seg floating" role="radiogroup" aria-label="Model">
       <button type="button" role="radio" data-model="A" aria-checked="true">Model A</button>
       <button type="button" role="radio" data-model="B" aria-checked="false">Model B</button>
+      <button type="button" role="radio" data-model="C" aria-checked="false">Model C</button>
     </div>
     <nav class="nav">
       <button class="pill" id="newBtn">New photo</button>

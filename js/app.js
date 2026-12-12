@@ -1,5 +1,5 @@
-import { prepare, anonymize, canvasOf } from './pipeline.js?v=f9b81f58ea';
-import { Viewer } from './viewer.js?v=f9b81f58ea';
+import { prepare, anonymize, canvasOf } from './pipeline.js?v=4448135667';
+import { Viewer } from './viewer.js?v=4448135667';
 
 const ORT_VERSION = '1.31.1';
 ort.env.wasm.wasmPaths = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VERSION}/dist/`;
@@ -38,17 +38,25 @@ function toast(msg, ms = 4500) {
 
 // ================================================================== models (downloaded once, kept in Cache Storage)
 
-/** The restore model the hidden anonymizer uses: A = RestoreFormer++, B = GFPGAN 1.4. */
-const RESTORE = { A: 'restoreA', B: 'restoreB' };
-let choice = localStorage.getItem('anonface-model') === 'B' ? 'B' : 'A';
-const neededKeys = () => ['yunet', 'matte', 'depth', RESTORE[choice]];
+/** Face models behind each choice: A = RestoreFormer++, B = GFPGAN 1.4, C = GFPGAN once on the clean crop, then the
+ * RestoreFormer++ passes. `pre` runs once before the passes; `restore` runs the passes. */
+const CHOICES = { A: { restore: 'restoreA' }, B: { restore: 'restoreB' }, C: { pre: 'restoreB', restore: 'restoreA' } };
+const RESTORE_KEYS = ['restoreA', 'restoreB'];
+let choice = CHOICES[localStorage.getItem('anonface-model')] ? localStorage.getItem('anonface-model') : 'A';
+const neededKeys = () => {
+  const c = CHOICES[choice];
+  return ['yunet', 'matte', 'depth', c.restore, ...(c.pre && c.pre !== c.restore ? [c.pre] : [])];
+};
 
 const dl = { loaded: 0, total: 0, phase: 'download', listeners: new Set() };
 const sessions = {};
 let backend = '', manifestP = null, cacheP = null, gpuP = null, queue = Promise.resolve();
 const notify = () => dl.listeners.forEach(f => f());
 const ready = () => neededKeys().every(k => sessions[k]);
-const sessionsFor = () => ({ yunet: sessions.yunet, matte: sessions.matte, depth: sessions.depth, restore: sessions[RESTORE[choice]] });
+const sessionsFor = () => {
+  const c = CHOICES[choice];
+  return { yunet: sessions.yunet, matte: sessions.matte, depth: sessions.depth, restore: sessions[c.restore], pre: c.pre ? sessions[c.pre] : null };
+};
 const partUrl = p => `models/${p.file}?v=${p.hash}`;
 
 function manifest() {
@@ -122,8 +130,8 @@ async function fetchPart(p, cache) {
 
 async function loadKeys(keys) {
   const man = await manifest();
-  // only one restore model stays in memory (phones): drop the one that isn't wanted
-  for (const k of Object.values(RESTORE)) {
+  // keep only the face models this choice uses in memory (phones): drop the others
+  for (const k of RESTORE_KEYS) {
     if (sessions[k] && !keys.includes(k)) {
       const s = sessions[k];
       delete sessions[k];
@@ -186,7 +194,7 @@ async function createSession(bytes, gpu) {
 
 // ================================================================== busy screen
 
-const DEFAULT_MS = { detect: 800, matte: 1500, startup: 8000, restore: 12000, depth: 4000, pack: 600 };
+const DEFAULT_MS = { detect: 800, matte: 1500, startup: 8000, prepass: 3000, restore: 12000, depth: 4000, pack: 600 };
 
 const busy = {
   t0: 0,

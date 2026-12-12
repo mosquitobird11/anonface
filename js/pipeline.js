@@ -439,11 +439,24 @@ function feather() {
   return featherMask;
 }
 
+/**
+ * models.restore runs the ROUNDS passes. If models.pre is given (model C), it first runs once on the clean face crop
+ * and its output, cropped to the outline, is the passes' starting face.
+ */
 export async function anonymize(p, seed, models, cb) {
   const rnd = mulberry32(seed);
   let face = copyImg(p.face);
+  const k0 = models.pre ? 1 : 0, steps = ROUNDS + k0;
+  if (models.pre) {
+    cb.stage('prepass', 'GFPGAN pre-pass', 0, F_PASSES / steps);
+    await nextFrame();
+    face = await restore(models.pre, face);
+    crop(face, p.faceMask);
+    cb.face(copyImg(face));
+  }
   for (let k = 0; k < ROUNDS; k++) {
-    cb.stage('restore', `Anonymizing · pass ${k + 1} of ${ROUNDS}`, (F_PASSES * k) / ROUNDS, (F_PASSES * (k + 1)) / ROUNDS);
+    const at = k + k0;
+    cb.stage('restore', `Anonymizing · pass ${k + 1} of ${ROUNDS}`, (F_PASSES * at) / steps, (F_PASSES * (at + 1)) / steps);
     await nextFrame();
     if (k > 0) crop(face, p.faceMask);
     face = await restore(models.restore, swap(face, p.inside, rnd));

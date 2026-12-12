@@ -82,7 +82,7 @@ h1 { margin: 18px 0 0; font-size: 34px; font-weight: 650; letter-spacing: -0.02e
   left: 50%;
   bottom: calc(88px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
-  width: min(280px, calc(100% - 40px));
+  width: min(330px, calc(100% - 40px));
   margin: 0;
   background: rgba(30, 32, 38, 0.6);
   backdrop-filter: blur(10px);
